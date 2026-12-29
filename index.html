@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devolutivas de Recorrência</title>
+<style>
+  :root{--bg:#F3F4F2;--panel:#fff;--ink:#1E2420;--ink2:#5A6460;--line:#D9DDD9;--brand:#2F5D50;--alerta:#B4570E;--alerta-bg:#FBEBD8;--reat:#9B2335;--reat-bg:#F8E0E4;--ok:#2E6B3E;--ok-bg:#DFF0E2}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.4}
+  .wrap{max-width:640px;margin:0 auto;padding:16px 12px 110px}
+  h1{font-size:20px;margin:0 0 2px}
+  .sub{color:var(--ink2);margin:0 0 14px;font-size:13.5px}
+  .badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:12.5px;font-weight:700;vertical-align:middle;margin-left:6px}
+  .ALERTA{background:var(--alerta-bg);color:var(--alerta)} .REATIVAÇÃO{background:var(--reat-bg);color:var(--reat)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+  .card.done{border-color:var(--ok)}
+  .cli{font-weight:600}
+  .prod{margin:2px 0 6px}
+  .meta{font-size:12.5px;color:var(--ink2);margin-bottom:8px}
+  .sent{font-size:12.5px;color:var(--ok);font-weight:600;margin:-4px 0 8px}
+  .opts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .opt{border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 11px;font-size:13px;cursor:pointer;color:var(--ink)}
+  .opt.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  input.obs{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:center}
+  .bar .n{flex:1;color:var(--ink2);font-size:13.5px}
+  .btn{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:12px 18px;font-weight:600;cursor:pointer;font:inherit}
+  .btn:disabled{opacity:.5}
+  .btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .msg{padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px;background:var(--ok-bg);color:var(--ok)}
+  .msg.err{background:var(--reat-bg);color:var(--reat)}
+  .empty{text-align:center;color:var(--ink2);padding:40px 10px}
+  textarea.fallback{width:100%;min-height:140px;font:12px ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Devolutivas de Recorrência</h1>
+  <p class="sub" id="sub">Carregando…</p>
+  <div id="msg"></div>
+  <div id="list"></div>
+  <div id="fallback" class="hidden">
+    <p class="sub">Se o formulário não abrir, copie o texto abaixo e envie por WhatsApp:</p>
+    <textarea class="fallback" id="fbText" readonly></textarea>
+    <button class="btn sec" id="btnCopy">Copiar texto</button>
+  </div>
+</div>
+<div class="bar hidden" id="bar">
+  <span class="n" id="count"></span>
+  <button class="btn" id="send">Enviar respostas</button>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  // Microsoft Forms "Devolutivas de Recorrência": base URL and the question ids used for pre-filling
+  var FORM='https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=79xNvbD7gUaS44zEpKyawWbh7hIIQ3tMkztzf-E--ehUODE5V0ZCMlBBUzVDWjNSSkFGTzFaTTk3Qy4u';
+  var Q={sem:'r7a50e3b655aa4668b495f0b53d8d8b24', vend:'rc6e5b676f1624c38b329e7ee2c979827', cli:'r48dcd1f6a80743b9aaafcacb5fd81b6c', prod:'re2355dc02601421cabd1de80aecbfe81', dev:'r81a48fde8c8a47e48a76fafa9c939cda', obs:'r76318b951f4c427dbcfbcec178ab2814'};
+  var CATS=['COMPROU','PREÇO','ESTOCADO','TROCA DE FORNECEDOR','DESCONTINUOU','BLOQUEADO','FECHADO','RUPTURA','QUALIDADE'];
+  var LOTE='LOTE';
+
+  var $=function(id){return document.getElementById(id);};
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function msg(t,err){ $('msg').innerHTML=t?'<div class="msg'+(err?' err':'')+'">'+esc(t)+'</div>':''; }
+  function b64d(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; var bin=atob(s); var bytes=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
+
+  var data=null;
+  try{
+    var h=location.hash.slice(1); if(!h) throw new Error('vazio');
+    data=JSON.parse(b64d(h));
+    if(data.q){ for(var k in data.q) Q[k]=data.q[k]; }
+    if(data.f) FORM=data.f;
+    if(data.c && data.c.length) CATS=data.c;
+  }catch(e){ $('sub').textContent='Este link está incompleto. Peça um novo link ao escritório.'; return; }
+
+  var sem=data.s, vend=data.v, tipo=data.t||'ALERTA';
+  var items=(data.i||[]).map(function(a){ return {cli:a[0], prod:a[1], semSem:a[2], prev:a[3], dev:'', obs:'', sentAt:'', sentDev:''}; });
+  var KEY='dev_'+sem+'_'+vend+'_'+tipo;
+  try{ var saved=JSON.parse(localStorage.getItem(KEY)||'null'); if(saved) items.forEach(function(it){ var s=saved[it.cli+'|'+it.prod]; if(s){ it.dev=s.d||''; it.obs=s.o||''; it.sentAt=s.t||''; it.sentDev=s.sd||''; } }); }catch(e){}
+  function persist(){ try{ var o={}; items.forEach(function(it){ if(it.dev||it.obs||it.sentAt) o[it.cli+'|'+it.prod]={d:it.dev,o:it.obs,t:it.sentAt,sd:it.sentDev}; }); localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){} }
+
+  $('title').innerHTML='Devolutivas — semana '+esc(sem)+' <span class="badge '+esc(tipo)+'">'+(tipo==='ALERTA'?'ALERTAS':'REATIVAÇÕES')+'</span>';
+  $('sub').textContent=vend+' · '+items.length+' itens. '+(tipo==='ALERTA'?'Produtos recorrentes que não compraram na semana '+sem+'.':'Produtos recorrentes sem compra há 3 semanas ou mais.')+' Marque o que aconteceu com cada um e toque em Enviar.';
+
+  function render(){
+    if(!items.length){ $('list').innerHTML='<div class="empty">Nenhum item neste link.</div>'; return; }
+    $('list').innerHTML=items.map(function(it,i){
+      return '<div class="card'+(it.dev?' done':'')+'" id="c'+i+'">'+
+        '<div class="cli">'+esc(it.cli)+'</div><div class="prod">'+esc(it.prod)+'</div>'+
+        '<div class="meta">'+(it.semSem?it.semSem+' semana'+(it.semSem>1?'s':'')+' sem compra':'')+(it.prev?(it.semSem?' · ':'')+'resposta anterior: '+esc(it.prev):'')+'</div>'+
+        (it.sentAt?'<div class="sent">✔ Enviado '+esc(it.sentAt)+(it.sentDev&&it.sentDev!==it.dev?' como '+esc(it.sentDev)+' — alterado, envie de novo':'')+'</div>':'')+
+        '<div class="opts">'+CATS.map(function(c){ return '<button type="button" class="opt'+(it.dev===c?' on':'')+'" data-i="'+i+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'; }).join('')+'</div>'+
+        '<input class="obs" data-i="'+i+'" placeholder="Observação (opcional)" value="'+esc(it.obs)+'">'+
+      '</div>';
+    }).join('');
+    $('bar').classList.remove('hidden'); count();
+  }
+  function count(){ var n=items.filter(function(it){return it.dev;}).length; var s=items.filter(function(it){return it.sentAt && it.sentDev===it.dev && it.dev;}).length; var novos=n-s;
+    $('count').textContent=n+' de '+items.length+' respondidos'+(s?' · '+s+' já enviados':'')+(novos?' · '+novos+' a enviar':'');
+    $('send').textContent = novos? 'Enviar '+novos+' resposta'+(novos>1?'s':'') : 'Enviar respostas';
+    $('send').disabled=novos===0; }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('.opt'); if(!b) return;
+    var it=items[+b.dataset.i]; it.dev = it.dev===b.dataset.c ? '' : b.dataset.c;
+    var card=$('c'+b.dataset.i); card.classList.toggle('done',!!it.dev);
+    card.querySelectorAll('.opt').forEach(function(o){ o.classList.toggle('on', o.dataset.c===it.dev); });
+    persist(); count();
+  });
+  document.addEventListener('input',function(e){ if(!e.target.classList.contains('obs')) return; items[+e.target.dataset.i].obs=e.target.value; persist(); });
+
+  function toSend(){ return items.filter(function(it){ return it.dev && !(it.sentAt && it.sentDev===it.dev); }); }
+  function clean(s){ return String(s||'').replace(/\s*\|\s*/g,' / ').replace(/\s+/g,' ').trim(); }
+  function packed(){
+    return toSend().map(function(it){ return [clean(it.cli),clean(it.prod),it.dev,clean(it.obs)].join(' | '); }).join(' || ');
+  }
+  function formsUrl(){
+    var p=packed();
+    var u=FORM+'&'+Q.sem+'='+encodeURIComponent(String(sem))+'&'+Q.vend+'='+encodeURIComponent(vend)+
+      '&'+Q.cli+'='+encodeURIComponent('LOTE '+(tipo==='ALERTA'?'ALERTAS':'REATIVAÇÕES'))+'&'+Q.prod+'='+encodeURIComponent(toSend().length+' itens');
+    if(Q.dev) u+='&'+Q.dev+'='+encodeURIComponent('"'+LOTE+'"');
+    if(Q.obs) u+='&'+Q.obs+'='+encodeURIComponent(p);
+    return u;
+  }
+  $('send').addEventListener('click',function(){
+    var lot=toSend(); var n=lot.length; if(!n) return;
+    var pend=items.filter(function(it){return !it.dev;}).length;
+    if(pend>0 && !confirm(n+' resposta(s) prontas para enviar. '+pend+' item(ns) ainda sem resposta — você pode abrir este mesmo link depois para completar. Enviar agora?')) return;
+    var u=formsUrl();
+    var when=new Date(); var stamp=String(when.getDate()).padStart(2,'0')+'/'+String(when.getMonth()+1).padStart(2,'0')+' '+String(when.getHours()).padStart(2,'0')+':'+String(when.getMinutes()).padStart(2,'0');
+    lot.forEach(function(it){ it.sentAt=stamp; it.sentDev=it.dev; }); persist();
+    $('fbText').value='Semana '+sem+' · '+vend+' · '+tipo+'\n'+lot.map(function(it){ return [clean(it.cli),clean(it.prod),it.dev,clean(it.obs)].join(' | '); }).join('\n');
+    $('fallback').classList.remove('hidden');
+    msg('Abrindo o formulário com '+n+' resposta(s). Lá, toque em "Enviar" para concluir. Depois você pode voltar a este link para responder o restante.');
+    window.location.href=u;
+  });
+  $('btnCopy').addEventListener('click',function(){ var t=$('fbText'); t.select(); try{ navigator.clipboard.writeText(t.value); }catch(e){ document.execCommand('copy'); } $('btnCopy').textContent='Copiado'; });
+
+  render();
+})();
+</script>
+</body>
+</html>
