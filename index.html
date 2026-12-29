@@ -79,13 +79,17 @@
   }catch(e){ $('sub').textContent='Este link está incompleto. Peça um novo link ao escritório.'; return; }
 
   var sem=data.s, vend=data.v, tipo=data.t||'ALERTA';
+  var expira = data.e ? new Date(Number(data.e)) : null;
+  var expirado = !!(expira && Date.now() > expira.getTime());
+  function fmtDate(d){ var D=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado']; return D[d.getDay()]+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' às '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
   var items=(data.i||[]).map(function(a){ return {cli:a[0], prod:a[1], semSem:a[2], prev:a[3], dev:'', obs:'', sentAt:'', sentDev:''}; });
   var KEY='dev_'+sem+'_'+vend+'_'+tipo;
   try{ var saved=JSON.parse(localStorage.getItem(KEY)||'null'); if(saved) items.forEach(function(it){ var s=saved[it.cli+'|'+it.prod]; if(s){ it.dev=s.d||''; it.obs=s.o||''; it.sentAt=s.t||''; it.sentDev=s.sd||''; } }); }catch(e){}
   function persist(){ try{ var o={}; items.forEach(function(it){ if(it.dev||it.obs||it.sentAt) o[it.cli+'|'+it.prod]={d:it.dev,o:it.obs,t:it.sentAt,sd:it.sentDev}; }); localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){} }
 
   $('title').innerHTML='Devolutivas — semana '+esc(sem)+' <span class="badge '+esc(tipo)+'">'+(tipo==='ALERTA'?'ALERTAS':'REATIVAÇÕES')+'</span>';
-  $('sub').textContent=vend+' · '+items.length+' itens. '+(tipo==='ALERTA'?'Produtos recorrentes que não compraram na semana '+sem+'.':'Produtos recorrentes sem compra há 3 semanas ou mais.')+' Marque o que aconteceu com cada um e toque em Enviar.';
+  $('sub').textContent=vend+' · '+items.length+' itens. '+(tipo==='ALERTA'?'Produtos recorrentes que não compraram na semana '+sem+'.':'Produtos recorrentes sem compra há 3 semanas ou mais.')+(expirado?'':' Marque o que aconteceu com cada um e toque em Enviar.'+(expira?' Prazo: '+fmtDate(expira)+'.':''));
+  if(expirado){ msg('Prazo encerrado em '+fmtDate(expira)+'. Este link da semana '+sem+' não aceita mais respostas. Aguarde a mensagem da próxima semana ou fale com o escritório.', true); }
 
   function render(){
     if(!items.length){ $('list').innerHTML='<div class="empty">Nenhum item neste link.</div>'; return; }
@@ -94,10 +98,12 @@
         '<div class="cli">'+esc(it.cli)+'</div><div class="prod">'+esc(it.prod)+'</div>'+
         '<div class="meta">'+(it.semSem?it.semSem+' semana'+(it.semSem>1?'s':'')+' sem compra':'')+(it.prev?(it.semSem?' · ':'')+'resposta anterior: '+esc(it.prev):'')+'</div>'+
         (it.sentAt?'<div class="sent">✔ Enviado '+esc(it.sentAt)+(it.sentDev&&it.sentDev!==it.dev?' como '+esc(it.sentDev)+' — alterado, envie de novo':'')+'</div>':'')+
+        (expirado ? (it.dev?'<div class="meta">Resposta: <b>'+esc(it.dev)+'</b>'+(it.obs?' · '+esc(it.obs):'')+'</div>':'<div class="meta">Sem resposta</div>') :
         '<div class="opts">'+CATS.map(function(c){ return '<button type="button" class="opt'+(it.dev===c?' on':'')+'" data-i="'+i+'" data-c="'+esc(c)+'">'+esc(c)+'</button>'; }).join('')+'</div>'+
-        '<input class="obs" data-i="'+i+'" placeholder="Observação (opcional)" value="'+esc(it.obs)+'">'+
+        '<input class="obs" data-i="'+i+'" placeholder="Observação (opcional)" value="'+esc(it.obs)+'">')+
       '</div>';
     }).join('');
+    if(expirado){ $('bar').classList.add('hidden'); return; }
     $('bar').classList.remove('hidden'); count();
   }
   function count(){ var n=items.filter(function(it){return it.dev;}).length; var s=items.filter(function(it){return it.sentAt && it.sentDev===it.dev && it.dev;}).length; var novos=n-s;
@@ -130,16 +136,18 @@
   function markSent(lot){ var s=stamp(); lot.forEach(function(it){ it.sentAt=s; it.sentDev=it.dev; }); persist(); render(); }
   function fbShow(lot){ $('fbText').value='Semana '+sem+' · '+vend+' · '+tipo+'\n'+lot.map(function(it){ return [clean(it.cli),clean(it.prod),it.dev,clean(it.obs)].join(' | '); }).join('\n'); $('fallback').classList.remove('hidden'); }
   $('send').addEventListener('click',function(){
+    if(expira && Date.now() > expira.getTime()){ expirado=true; render(); msg('Prazo encerrado em '+fmtDate(expira)+'. Este link não aceita mais respostas.', true); return; }
     var lot=toSend(); var n=lot.length; if(!n) return;
     var pend=items.filter(function(it){return !it.dev;}).length;
     if(pend>0 && !confirm(n+' resposta(s) prontas para enviar. '+pend+' item(ns) ainda sem resposta — você pode abrir este mesmo link depois para completar. Enviar agora?')) return;
     $('send').disabled=true; msg('Enviando '+n+' resposta(s)…');
-    var rows=lot.map(function(it){ return {sem:Number(sem), vendedor:vend, cliente:it.cli, produto:it.prod, situacao:tipo, devolutiva:it.dev, obs:it.obs||''}; });
+    var rows=lot.map(function(it){ return {sem:Number(sem), vendedor:vend, cliente:it.cli, produto:it.prod, situacao:tipo, devolutiva:it.dev, obs:it.obs||'', expira: expira? expira.toISOString() : null}; });
     var ctrl=new AbortController(); var timer=setTimeout(function(){ ctrl.abort(); },15000);
     fetch(SB_URL+'/rest/v1/devolutivas',{method:'POST',signal:ctrl.signal,headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify(rows)})
-      .then(function(r){ clearTimeout(timer); if(!r.ok) throw new Error('HTTP '+r.status); markSent(lot); msg('Pronto! '+n+' resposta(s) enviada(s). Você pode fechar, ou voltar a este link depois para responder o restante.'); window.scrollTo({top:0,behavior:'smooth'}); })
+      .then(function(r){ clearTimeout(timer); if(r.status===401||r.status===403){ var e=new Error('recusado'); e.rejected=true; throw e; } if(!r.ok) throw new Error('HTTP '+r.status); markSent(lot); msg('Pronto! '+n+' resposta(s) enviada(s). Você pode fechar, ou voltar a este link depois para responder o restante.'); window.scrollTo({top:0,behavior:'smooth'}); })
       .catch(function(e){ clearTimeout(timer); $('send').disabled=false;
-        // sem rede ou bloqueio: usa o Forms como caminho alternativo
+        if(e.rejected){ msg('O envio foi recusado: o prazo deste link já encerrou. Fale com o escritório.', true); return; }
+        // sem rede ou servidor fora do ar: usa o Forms como caminho alternativo
         if(FORM && Q.obs){ msg('Não consegui gravar direto ('+(e.message||'sem conexão')+'). Abrindo o formulário alternativo — toque em Enviar lá para concluir.',true); markSent(lot); fbShow(lot); window.location.href=formsUrl(lot); }
         else { msg('Não consegui enviar ('+(e.message||'sem conexão')+'). Tente de novo em instantes ou use o texto abaixo.',true); fbShow(lot); }
       });
